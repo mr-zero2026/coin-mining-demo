@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>⛏️ 코인채굴 관리 — DEMO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛏️</text></svg>" />
+</head>
+<body>
+  <!-- 데모 배너 -->
+  <div id="demo-ribbon">DEMO · 데모 버전 · 실제 채굴/이체/원격제어는 시뮬레이션입니다</div>
+
+  <!-- 로그인 화면 -->
+  <div id="login-screen" class="login-wrap">
+    <div class="login-card">
+      <div class="brand">
+        <div class="brand-logo">⛏️</div>
+        <div>
+          <h1>HASHGUARD <span class="demo-tag">DEMO</span></h1>
+          <p>코인채굴 통합 관리 콘솔</p>
+        </div>
+      </div>
+
+      <div class="role-tabs">
+        <button class="role-tab active" data-role="admin">🛡️ 관리자</button>
+        <button class="role-tab" data-role="user">👤 일반 유저</button>
+      </div>
+
+      <form id="login-form">
+        <label>아이디</label>
+        <input type="text" id="login-id" autocomplete="off" placeholder="admin / user1" />
+        <label>비밀번호</label>
+        <input type="password" id="login-pw" placeholder="demo" />
+        <button type="submit" class="btn-primary btn-block">로그인</button>
+      </form>
+
+      <div class="login-hint" id="login-hint">
+        <strong>데모 계정</strong><br />
+        관리자: <code>admin / demo</code> (단 1명만 접속 가능)<br />
+        유저: <code>user1 / demo</code> · <code>user2 / demo</code>
+      </div>
+      <button class="link-btn" id="goto-signup">＋ 신규 유저 가입 (개인정보·지갑 인증)</button>
+    </div>
+  </div>
+
+  <!-- 회원가입 화면 -->
+  <div id="signup-screen" class="login-wrap hidden">
+    <div class="login-card">
+      <h2>신규 유저 가입 <span class="demo-tag">DEMO</span></h2>
+      <p class="muted">가입 시 개인정보와 개인지갑을 인증해야 하며, 가입 후 변경은 관리자 승인이 필요합니다.</p>
+      <form id="signup-form">
+        <label>이름</label><input type="text" id="su-name" placeholder="홍길동" />
+        <label>휴대폰 (본인인증)</label><input type="text" id="su-phone" placeholder="010-0000-0000" />
+        <label>이메일</label><input type="email" id="su-email" placeholder="you@mail.com" />
+        <label>개인 지갑 주소 (출금용)</label><input type="text" id="su-wallet" placeholder="0x... / 4xj..." />
+        <div class="verify-row">
+          <button type="button" class="btn-ghost" id="su-verify">📲 본인인증 요청</button>
+          <span id="su-verify-status" class="muted">미인증</span>
+        </div>
+        <button type="submit" class="btn-primary btn-block">가입 신청 (관리자 승인 대기)</button>
+      </form>
+      <button class="link-btn" id="back-login">← 로그인으로</button>
+    </div>
+  </div>
+
+  <!-- 메인 앱 -->
+  <div id="app" class="hidden">
+    <aside class="sidebar">
+      <div class="side-brand">⛏️ HASHGUARD<span class="demo-tag">DEMO</span></div>
+      <nav id="nav"></nav>
+      <div class="side-foot">
+        <div id="side-user"></div>
+        <button id="logout" class="btn-ghost btn-sm">로그아웃</button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2 id="page-title">대시보드</h2>
+          <p id="page-sub" class="muted"></p>
+        </div>
+        <div class="topbar-right">
+          <div class="net-pill" id="net-pill">● 네트워크</div>
+          <div class="clock" id="clock"></div>
+        </div>
+      </header>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <!-- 모달 -->
+  <div id="modal-root"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.2/html2pdf.bundle.min.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/report.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
