@@ -472,15 +472,20 @@ function viewAccount(){
 /* ================= AI 채굴 어시스턴트 ================= */
 let ASSISTANT_LOG=[];   // {role:'user'|'bot', html, typing?}
 const ASSIST_GREETING=`안녕하세요, <b>AI 채굴 어시스턴트</b>입니다. 🤖<br>
-현재 채굴 상황을 자연어로 알려주세요. 예: <i>"GPU-RIG 03에서 지금 ETC 캐는데 더 수익 좋은 코인으로 바꿔줘"</i><br>
-제가 <b>① 상황 정리 → ② 후보 코인 분석 → ③ 최적 코인 추천</b>을 해드리고, 승인하시면 <b>자동으로 변경</b>합니다.`;
+코인 변경뿐 아니라 <b>현황·수익·전기요금·시간대·장비 상태·원격 제어</b>까지 자연어로 도와드립니다.<br>
+<span class="muted">예) "GPU 전체 제일 좋은 코인으로" · "전기세 싼 지역" · "과열된 장비 있어?" · "GPU-RIG 03 재시작" · "오늘 수익 얼마"</span><br>
+무엇이든 물어보세요. (전체 기능은 <b>"도움말"</b> 입력)`;
 
 function viewAssistant(){
   if(!ASSISTANT_LOG.length) ASSISTANT_LOG.push({role:'bot',html:ASSIST_GREETING});
   const suggestions=[
-    '수익이 가장 안 좋은 장비 찾아서 바꿔줘',
-    'GPU 장비 전체를 가장 수익 좋은 코인으로',
-    'ETC 캐는 장비들 더 좋은 코인으로 교체 추천',
+    '전체 현황 알려줘',
+    'GPU 전체 제일 좋은 코인으로 바꿔줘',
+    '전기세 제일 싼 지역은?',
+    '과열된 장비 있어?',
+    '오늘 수익 얼마야?',
+    '최적 채굴 시간대 알려줘',
+    '도움말',
   ];
   return `
   <div class="notice">🤖 데모 내장 분석엔진으로 동작합니다. 실제 운영 환경에서는 동일 인터페이스에 <b>Claude API</b>를 연결해 더 정교한 자연어 이해·분석이 가능합니다.</div>
@@ -512,13 +517,48 @@ function assistantSend(text){
   },900);
 }
 
+function findPC(t){ return DB.pcs.find(p=> t.includes(p.id) || t.replace(/\s/g,'').includes(p.name.toUpperCase().replace(/\s/g,'')) ); }
+function controlAction(text){
+  if(/(재시작|리부팅|재부팅|restart|다시 켜|다시 시작|재가동)/.test(text)) return 'restart';
+  if(/(셧다운|꺼줘|꺼버려|전원.*꺼|종료해|종료시|shutdown)/.test(text)) return 'shutdown';
+  if(/(채굴.*중단|마이닝.*중단|채굴.*멈|중단해|멈춰|일시정지|stop)/.test(text)) return 'stop';
+  if(/(켜줘|가동.*시작|다시 가동|온라인|start)/.test(text)) return 'start';
+  return null;
+}
+
 function assistantThink(text){
   const t=text.toUpperCase();
   const coinsMentioned=Object.keys(COINS).filter(c=>t.includes(c));
-  const typeMention= /GPU/.test(t)?'GPU': /CPU/.test(t)?'CPU': /(MOBILE|모바일|폰|핸드폰)/.test(t)?'Mobile':null;
-  let pc=DB.pcs.find(p=> t.includes(p.id) || t.replace(/\s/g,'').includes(p.name.toUpperCase().replace(/\s/g,'')) );
+  const typeMention= /GPU/.test(t)?'GPU': /CPU/.test(t)?'CPU': /(MOBILE|모바일|폰|핸드폰|모바)/.test(t)?'Mobile':null;
+  const pc=findPC(t);
+  const change=/(바꿔|바꾸|변경|교체|갈아|switch|더\s*좋은|더좋은|제일\s*좋|가장\s*좋|좋은\s*코인|코인.*으로|최적.*코인|코인.*추천|추천.*코인|수익.*코인|효율.*코인)/.test(text);
+  const worstKw=/(안\s*좋|낮은|최악|적자|손해|나쁘|비효율|개선|아까운)/.test(text);
 
-  if(/(안\s*좋|낮은|최악|적자|손해|나쁘|비효율)/.test(text) && !pc) return worstPcReport();
+  // 1) 인사
+  if(/^(안녕|하이|hi|hello|헬로|반가|ㅎㅇ|좋은\s*아침)/i.test(text.trim())) return intentGreeting();
+  // 2) 도움말
+  if(/(뭐.*할\s*수|뭐.*되|뭐.*가능|도움말|기능.*뭐|help|사용법|어떻게\s*써|뭘\s*물어|메뉴얼|매뉴얼)/i.test(text)) return intentHelp();
+
+  // 3) 원격 제어
+  const ctrl=controlAction(text);
+  if(ctrl){
+    if(pc) return intentControl(pc, ctrl);
+    if(typeMention) return intentControlType(typeMention, ctrl);
+    return `어느 장비를 ${({restart:'재시작',shutdown:'셧다운',stop:'중단',start:'가동'})[ctrl]}할까요? 장비명(예: GPU-RIG 03)이나 유형(GPU/CPU/Mobile)을 함께 말씀해 주세요.`;
+  }
+
+  // 4) 정보성 질의 (변경 의도 없을 때 우선)
+  if(/(온도|과열|뜨거|발열|열\s*받|쿨링|temp)/.test(text)) return intentTemp();
+  if(/(오프라인|꺼진|죽은|멈춘|중단된|문제\s*있|이상\s*있|작동\s*안|안\s*돌|비가동)/.test(text)) return intentOffline();
+  if(/(전기|전력|kwh|전기세|전기요금|전기비|전기료)/.test(text)) return intentElectricity();
+  if(/(언제|몇\s*시|시간대|타이밍|새벽|밤에|낮에|유리한\s*시간|싼\s*시간)/.test(text)) return intentBestTime();
+  if(/(시세|가격|price|코인.*얼마|얼마.*코인|비싼\s*코인|싼\s*코인)/.test(text) && !change) return intentPrice();
+  if(/(수익|매출|벌었|벌어|벌고|순이익|이익|얼마.*벌|돈.*벌|얼마야|얼마예|얼마나\s*벌)/.test(text) && !pc && !change) return intentProfit();
+  if(/(현황|상태|상황|전체|몇\s*대|돌아가|가동.*몇|요약|대시보드|개요)/.test(text) && !pc && !change && !typeMention) return intentStatus();
+  if(pc && /(상태|어때|어떄|온도|해시|돌아가|잘\s*되|괜찮)/.test(text) && !change) return intentPcStatus(pc);
+
+  // 5) 코인 최적화/변경
+  if(worstKw && !pc) return worstPcReport();
   if(pc) return singlePcReport(pc);
   if(typeMention && !coinsMentioned.length) return typeReport(typeMention);
   if(coinsMentioned.length){
@@ -528,7 +568,132 @@ function assistantThink(text){
     if(!targets.length) return `현재 <b>${from}</b>(을)를 채굴 중인 장비를 찾지 못했습니다. 장비명(예: GPU-RIG 03)이나 유형(GPU/CPU/Mobile)으로 다시 말씀해 주세요.`;
     return coinSetReport(from, targets);
   }
-  return worstPcReport(true);
+  if(change) return worstPcReport(true);
+
+  // 6) 폴백
+  return intentFallback();
+}
+
+/* ----- 인텐트 핸들러들 ----- */
+function intentGreeting(){
+  return `안녕하세요! 무엇을 도와드릴까요? 😊<br>채굴 코인 변경·수익/전기요금 분석·장비 상태·원격제어까지 자연어로 말씀해 주세요.<br>
+  <span class="muted">예) "GPU 전체 제일 좋은 코인으로" · "전기세 싼 지역" · "과열된 장비 있어?" · "GPU-RIG 03 재시작"</span>`;
+}
+function intentHelp(){
+  return `<h4>🤖 제가 할 수 있는 것</h4>
+  <b>① 코인 최적화</b> — "GPU-RIG 03 더 좋은 코인으로" · "ETC 캐는거 다 교체" · "수익 안 좋은 장비 바꿔줘"<br>
+  <b>② 현황·수익</b> — "전체 현황" · "오늘 수익 얼마" · "이번달 얼마 벌었어"<br>
+  <b>③ 전기·시간</b> — "전기세 제일 싼 지역" · "최적 채굴 시간대" · "지금 전기료"<br>
+  <b>④ 장비 상태</b> — "GPU-RIG 03 상태" · "과열된 장비" · "오프라인 장비 있어?"<br>
+  <b>⑤ 원격 제어</b> — "GPU-RIG 03 재시작" · "PC-012 셧다운" · "채굴 중단"<br>
+  <b>⑥ 시세</b> — "코인 시세" · "제일 비싼 코인"`;
+}
+function intentStatus(){
+  const total=DB.pcs.length;
+  const by=s=>DB.pcs.filter(p=>p.status===s).length;
+  const rev=DB.pcs.reduce((s,p)=>s+coinRevenueDaily(p),0);
+  const elec=DB.pcs.reduce((s,p)=>s+elecDaily(p),0);
+  const cnt=t=>DB.pcs.filter(p=>p.type===t).length;
+  return `<h4>📊 전체 채굴 현황</h4>
+  총 <b>${total}대</b> · 가동 <b class="up">${by('mining')}</b> / 대기 ${by('idle')} / 오프라인 <span class="down">${by('offline')}</span><br>
+  유형별: CPU ${cnt('CPU')}대 · GPU ${cnt('GPU')}대 · Mobile ${cnt('Mobile')}대<br>
+  일 예상수익 <b class="up">${fmtInt(rev)}원</b> · 전기료 ${fmtInt(elec)}원 · <b>순수익 ${fmtInt(rev-elec)}원</b>`;
+}
+function intentProfit(){
+  const rev=DB.pcs.reduce((s,p)=>s+coinRevenueDaily(p),0);
+  const elec=DB.pcs.reduce((s,p)=>s+elecDaily(p),0);
+  const net=rev-elec;
+  return `<h4>💰 수익 요약 (코인시세 기준 예상)</h4>
+  일일 매출 <b class="up">${fmtInt(rev)}원</b> · 주간 약 ${fmtInt(rev*7)}원 · 월간(30일) 약 <b>${fmtInt(rev*30)}원</b><br>
+  일 전기료 ${fmtInt(elec)}원 차감 시 <b class="up">순수익 일 ${fmtInt(net)}원</b> (월 약 ${fmtInt(net*30)}원)`;
+}
+function intentElectricity(){
+  const cheap=Object.entries(REGIONS).sort((a,b)=>a[1].base-b[1].base)[0];
+  const exp=Object.entries(REGIONS).sort((a,b)=>b[1].base-a[1].base)[0];
+  const hour=new Date().getHours();
+  const now=DB.pcs.reduce((s,p)=>s+elecCost(p,hour),0);
+  const day=DB.pcs.reduce((s,p)=>s+elecDaily(p),0);
+  return `<h4>⚡ 전기요금 분석</h4>
+  가장 저렴한 지역: <b class="up">${cheap[0]}</b> (${cheap[1].base}원/kWh · ${cheap[1].type})<br>
+  가장 비싼 지역: <span class="down">${exp[0]}</span> (${exp[1].base}원/kWh)<br>
+  현재 ${hour}시 기준 시간당 전기료 약 <b>${fmtInt(now)}원</b> · 일 전체 약 ${fmtInt(day)}원<br>
+  💡 심야 경부하(00~06시)가 가장 저렴합니다.`;
+}
+function intentBestTime(){
+  const idx=TOU.map((v,h)=>[h,v]).sort((a,b)=>a[1]-b[1]);
+  const best=idx.slice(0,4).map(x=>x[0]).sort((a,b)=>a-b);
+  const worst=idx.slice(-3).map(x=>x[0]).sort((a,b)=>a-b);
+  return `<h4>🕐 최적 채굴 시간대</h4>
+  💚 가장 저렴(경부하): <b class="up">${best.map(h=>String(h).padStart(2,'0')+'시').join(', ')}</b><br>
+  🔴 피크(가장 비쌈): <span class="down">${worst.map(h=>String(h).padStart(2,'0')+'시').join(', ')}</span> — 가능하면 가동을 줄이세요<br>
+  24시간 가동 장비는 심야 집중 가동이 채산성에 유리합니다.`;
+}
+function intentTemp(){
+  const hot=DB.pcs.filter(p=>p.status==='mining' && p.temp>=76).sort((a,b)=>b.temp-a.temp);
+  if(!hot.length) return '✅ 현재 76°C 이상 과열 장비는 없습니다. 모든 장비 온도가 안정적입니다.';
+  const hottest=hot[0];
+  return `<h4>🌡️ 과열 주의 장비 (${hot.length}대)</h4>
+  ${hot.slice(0,6).map(p=>`• <b>${p.name}</b> (${p.type}) — <b class="down">${Math.round(p.temp)}°C</b>`).join('<br>')}
+  <br>76°C 이상 지속 시 쿨링 점검 또는 일시 중단을 권장합니다.
+  <div class="chat-act">
+    <button class="apply" data-chat-act="ctrl" data-id="${hottest.id}" data-ctrl="stop">⏏ 최고온도 ${hottest.name} 중단</button>
+    <button class="ghost" data-chat-act="cancel">그대로 두기</button>
+  </div>`;
+}
+function intentOffline(){
+  const off=DB.pcs.filter(p=>p.status==='offline');
+  const idle=DB.pcs.filter(p=>p.status==='idle');
+  if(!off.length && !idle.length) return '✅ 모든 장비가 정상 가동 중입니다. 오프라인/대기 장비가 없습니다.';
+  let html=`<h4>⚠️ 비가동 장비</h4>오프라인 <b class="down">${off.length}대</b>${off.length?': '+off.slice(0,10).map(p=>p.name).join(', '):''}<br>대기(idle) ${idle.length}대`;
+  if(off.length) html+=`<div class="chat-act"><button class="apply" data-chat-act="wake-all">✅ 오프라인 ${off.length}대 모두 재가동</button><button class="ghost" data-chat-act="cancel">유지</button></div>`;
+  return html;
+}
+function intentPrice(){
+  const ranked=Object.entries(COINS).sort((a,b)=>b[1].price-a[1].price);
+  const rows=ranked.map(([c,m])=>{
+    const cnt=DB.pcs.filter(p=>p.coin===c).length;
+    return `<tr><td>${m.icon} ${c} <span class="muted">${m.name}</span></td><td class="mono">$${m.price}</td><td>${cnt?cnt+'대 채굴중':'<span class="muted">-</span>'}</td></tr>`;
+  }).join('');
+  return `<h4>💱 코인 시세 (USD)</h4><table><thead><tr><th>코인</th><th>현재가</th><th>채굴 현황</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function intentPcStatus(pc){
+  return `<h4>🖥️ ${pc.name} 상태</h4>
+  유형 ${pc.type} · 지역 ${pc.region} · 상태 <b>${statusKo(pc.status)}</b><br>
+  코인 ${COINS[pc.coin].icon} ${pc.coin} (${pc.algo}) · 해시레이트 <b>${fmt(pc.hashrate,1)} ${pc.unit}</b><br>
+  ${pc.type==='GPU'?'GPU':'CPU'} 점유율 ${Math.round(pc.cpuUsage)}% · 온도 <b>${Math.round(pc.temp)}°C</b> · 핑 ${pc.ping}ms<br>
+  채굴량 일 ${fmt(pc.earnDaily,3)} / 주 ${fmt(pc.earnWeek,2)} / 월 ${fmt(pc.earnMonth,2)} ${pc.coin}
+  <div class="chat-act">
+    <button class="apply" data-chat-act="analyze" data-id="${pc.id}">🔬 더 좋은 코인 분석</button>
+    <button class="ghost" data-chat-act="ctrl" data-id="${pc.id}" data-ctrl="restart">↻ 재시작</button>
+  </div>`;
+}
+function intentControl(pc, action){
+  const L={restart:'재시작',shutdown:'셧다운',stop:'채굴 중단',start:'가동 시작'};
+  return `<b>${pc.name}</b> (${pc.type} · 현재 ${statusKo(pc.status)})를 <b>${L[action]}</b>할까요?
+  <div class="chat-act">
+    <button class="apply" data-chat-act="ctrl" data-id="${pc.id}" data-ctrl="${action}">✅ ${L[action]} 실행</button>
+    <button class="ghost" data-chat-act="cancel">취소</button>
+  </div>`;
+}
+function intentControlType(type, action){
+  const L={restart:'재시작',shutdown:'셧다운',stop:'채굴 중단',start:'가동 시작'};
+  const pcs=DB.pcs.filter(p=>p.type===type);
+  return `<b>${type} ${pcs.length}대 전체</b>를 <b>${L[action]}</b>할까요?
+  <div class="chat-act">
+    <button class="apply" data-chat-act="ctrl-type" data-type="${type}" data-ctrl="${action}">✅ ${type} 전체 ${L[action]}</button>
+    <button class="ghost" data-chat-act="cancel">취소</button>
+  </div>`;
+}
+function intentFallback(){
+  return `말씀을 정확히 이해하지 못했어요. 🤔 이렇게 물어봐 주세요:<br>
+  <span class="muted">"GPU 전체 제일 좋은 코인으로" · "전기세 싼 지역" · "과열된 장비" · "GPU-RIG 03 재시작" · "오늘 수익 얼마"</span><br>
+  또는 <b>"도움말"</b>이라고 입력하시면 전체 기능을 안내해 드립니다.`;
+}
+function applyCtrl(pc, c){
+  if(c==='restart'){ pc.status='idle'; setTimeout(()=>{ pc.status='mining'; if(['rigs','dashboard'].includes(CURRENT_VIEW)) render(); },2000); return `🔄 <b>${pc.name}</b> 재시작 명령 전송 — 약 30초 후 채굴 재개`; }
+  if(c==='shutdown'){ pc.status='offline'; return `⏻ <b>${pc.name}</b> 원격 셧다운 완료`; }
+  if(c==='stop'){ pc.status='idle'; return `⏏ <b>${pc.name}</b> 채굴 중단됨`; }
+  if(c==='start'){ pc.status='mining'; return `▶ <b>${pc.name}</b> 채굴 시작됨`; }
 }
 
 function analysisTable(rows){
@@ -641,6 +806,24 @@ function bindChatActions(){
       plan.forEach(([id,coin])=>{ const p=DB.pcs.find(x=>x.id===id); if(p) switchCoin(p,coin,true); });
       pushBot(`✅ <b>${plan.length}대</b>를 각 장비별 최적 코인으로 일괄 변경했습니다.`);
       toast(`${plan.length}대 일괄 자동 변경 완료`,'ok');
+    }
+    if(act==='ctrl'){
+      const pc=DB.pcs.find(p=>p.id===b.dataset.id);
+      pushBot(applyCtrl(pc, b.dataset.ctrl));
+      toast(`${pc.name} ${({restart:'재시작',shutdown:'셧다운',stop:'채굴중단',start:'가동'})[b.dataset.ctrl]}`, b.dataset.ctrl==='shutdown'?'bad':'warn');
+    }
+    if(act==='ctrl-type'){
+      const type=b.dataset.type, c=b.dataset.ctrl;
+      const pcs=DB.pcs.filter(p=>p.type===type);
+      pcs.forEach(p=>applyCtrl(p,c));
+      pushBot(`✅ <b>${type} ${pcs.length}대</b>를 모두 ${({restart:'재시작',shutdown:'셧다운',stop:'채굴 중단',start:'가동 시작'})[c]}했습니다.`);
+      toast(`${type} ${pcs.length}대 일괄 제어`,'warn');
+    }
+    if(act==='analyze'){ const pc=DB.pcs.find(p=>p.id===b.dataset.id); pushBot(singlePcReport(pc)); }
+    if(act==='wake-all'){
+      const off=DB.pcs.filter(p=>p.status==='offline'); off.forEach(p=>p.status='mining');
+      pushBot(`✅ 오프라인 장비 <b>${off.length}대</b>를 모두 재가동했습니다.`);
+      toast(`${off.length}대 재가동`,'ok');
     }
   });
 }
